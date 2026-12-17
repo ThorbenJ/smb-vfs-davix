@@ -58,13 +58,13 @@ target_compile_options(davix PRIVATE
   -Wno-unused-parameter
 )
 # $ORIGIN is /usr/lib64/samba/vfs → ../../ is /usr/lib64 (bundled libdavix+).
+# smbd provides talloc/tevent/Samba symbols at dlopen.
 target_link_options(davix PRIVATE
+  "-Wl,--allow-shlib-undefined"
   "-Wl,-rpath,\$ORIGIN/../.."
 )
 target_link_libraries(davix PRIVATE
   ${DAVIXPLUS_LIBRARIES}
-  talloc
-  tevent
   pthread
   rt
 )

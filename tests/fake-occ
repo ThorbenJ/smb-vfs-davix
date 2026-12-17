@@ -1,0 +1,125 @@
+#!/bin/sh
+# Stub Nextcloud occ for sidecar tests. State dir: $FAKE_OCC_STATE (required).
+# Implements user:auth-tokens:list|delete|add only.
+set -eu
+
+STATE="${FAKE_OCC_STATE:-}"
+if [ -z "$STATE" ]; then
+	echo "FAKE_OCC_STATE is required" >&2
+	exit 2
+fi
+mkdir -p "$STATE/users" "$STATE/tokens" "$STATE/secrets"
+
+cmd=""
+user=""
+name="samba"
+id=""
+output="plain"
+
+# Skip the php interpreter and occ path; last non-option is the command stream.
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+	user:auth-tokens:list|user:auth-tokens:add|user:auth-tokens:delete)
+		cmd="$1"
+		shift
+		break
+		;;
+	*)
+		shift
+		;;
+	esac
+done
+
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+	--output=json|--output=json_pretty)
+		output=json
+		shift
+		;;
+	--output)
+		output="$2"
+		shift 2
+		;;
+	--name=*)
+		name="${1#--name=}"
+		shift
+		;;
+	--name)
+		name="$2"
+		shift 2
+		;;
+	--password-from-env)
+		shift
+		;;
+	-*)
+		shift
+		;;
+	*)
+		if [ -z "$user" ]; then
+			user="$1"
+		else
+			id="$1"
+		fi
+		shift
+		;;
+	esac
+done
+
+if [ -z "$cmd" ] || [ -z "$user" ]; then
+	echo "usage: occ user:auth-tokens:... USER" >&2
+	exit 2
+fi
+
+if [ ! -e "$STATE/users/$user" ]; then
+	echo "User does not exist: $user" >&2
+	exit 1
+fi
+
+list_json() {
+	printf '['
+	first=1
+	for f in "$STATE/tokens/$user"/*; do
+		[ -e "$f" ] || continue
+		tid=$(basename "$f")
+		tname=$(cat "$f")
+		if [ "$first" -eq 1 ]; then
+			first=0
+		else
+			printf ','
+		fi
+		printf '{"id":%s,"name":"%s"}' "$tid" "$tname"
+	done
+	printf ']\n'
+}
+
+case "$cmd" in
+user:auth-tokens:list)
+	mkdir -p "$STATE/tokens/$user"
+	if [ "$output" = "json" ] || [ "$output" = "json_pretty" ]; then
+		list_json
+	else
+		list_json
+	fi
+	;;
+user:auth-tokens:delete)
+	if [ -z "$id" ]; then
+		echo "id required" >&2
+		exit 2
+	fi
+	rm -f "$STATE/tokens/$user/$id" "$STATE/secrets/$user-$id"
+	;;
+user:auth-tokens:add)
+	mkdir -p "$STATE/tokens/$user"
+	tid=$(date +%s)
+	# unique-ish
+	tid=$((tid + $$))
+	secret="fake-${user}-${tid}"
+	echo "$name" >"$STATE/tokens/$user/$tid"
+	echo "$secret" >"$STATE/secrets/$user-$tid"
+	echo "app password: $secret"
+	;;
+*)
+	echo "unsupported: $cmd" >&2
+	exit 2
+	;;
+esac
