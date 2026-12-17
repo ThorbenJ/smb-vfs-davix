@@ -1,0 +1,7 @@
+.git
+SESSION-PROMPT.md
+/build
+/stage
+/dist
+*.tar.gz
+.DS_Store
