@@ -1,0 +1,87 @@
+name: vfs_davix
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+env:
+  DAVIXPLUS_TAG: v2026.12.17a
+  SAMBA_VERSION: "4.25.3"
+  FEDORA_VERSION: "45"
+  DAVIXPLUS_AMD64_SHA256: 222ffdb21a2d1285765fcf22994cb687044b1f550b67b0e8581281766d91964b
+  DAVIXPLUS_ARM64_SHA256: e2c4430f99588791aa56f571e7241aa71804b492cfc52f90903cb9a19eb274f9
+  SAMBA_SERVER_IMAGE: quay.io/samba.org/samba-server:latest
+  SAMBA_SERVER_DIGEST: sha256:05d41456dba7aa93dc6e640943b8654c432199c8345795378283cd715e965f95
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            pair: amd64
+            sha256: 222ffdb21a2d1285765fcf22994cb687044b1f550b67b0e8581281766d91964b
+          - runner: ubuntu-24.04-arm
+            pair: arm64
+            sha256: e2c4430f99588791aa56f571e7241aa71804b492cfc52f90903cb9a19eb274f9
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Restore annotated version tag
+        if: startsWith(github.ref, 'refs/tags/')
+        run: git fetch --force origin "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
+
+      - name: Build Containerfile
+        run: |
+          docker build \
+            --build-arg FEDORA_VERSION="${FEDORA_VERSION}" \
+            --build-arg SAMBA_VERSION="${SAMBA_VERSION}" \
+            --build-arg DAVIXPLUS_TAG="${DAVIXPLUS_TAG}" \
+            --build-arg DAVIXPLUS_SHA256="${{ matrix.sha256 }}" \
+            --build-arg TARGETARCH="${{ matrix.pair }}" \
+            -t vfs-davix:${{ matrix.pair }} \
+            -f Containerfile .
+
+      - name: Extract tarball
+        run: |
+          mkdir -p dist
+          id=$(docker create vfs-davix:${{ matrix.pair }})
+          docker cp "$id":/out/vfs-davix-linux-${{ matrix.pair }}.tar.gz dist/
+          docker rm "$id"
+          tar -tzf dist/vfs-davix-linux-${{ matrix.pair }}.tar.gz | grep -E 'davix\.so|libdavix\+'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vfs-davix-linux-${{ matrix.pair }}
+          path: dist/vfs-davix-linux-${{ matrix.pair }}.tar.gz
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Release notes
+        run: |
+          cat > dist/notes.md <<EOF
+          vfs_davix built against Samba ${SAMBA_VERSION} (Fedora ${FEDORA_VERSION}) + davix+ ${DAVIXPLUS_TAG}.
+          Runtime image: ${SAMBA_SERVER_IMAGE}@${SAMBA_SERVER_DIGEST}
+          EOF
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.tar.gz
+          body_path: dist/notes.md
