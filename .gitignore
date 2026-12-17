@@ -1,0 +1,13 @@
+SESSION-PROMPT.md
+/build/
+/stage/
+/dist/
+*.o
+*.so
+*.so.*
+.DS_Store
+*~
+*.swp
+CMakeCache.txt
+CMakeFiles/
+compile_commands.json

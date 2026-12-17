@@ -1,0 +1,38 @@
+# vfs_davix example shares.
+# davix is last in vfs objects (opaque backend, like ceph).
+# path = / is a placeholder; kernel share modes must be off.
+
+# --- password-file mode (tests / non-sidecar) ---
+[nc-home-file]
+    path = /
+    kernel share modes = no
+    vfs objects = catia fruit davix
+    davix:protocol = nextcloud
+    davix:files root = http://127.0.0.1/remote.php/dav/files/%U/
+    davix:uploads root = http://127.0.0.1/remote.php/dav/uploads/%U/
+    davix:userid = %U
+    davix:username = %U
+    davix:password file = /var/lib/vfs-davix/tokens/%U
+    davix:staging directory = /var/cache/vfs-davix
+    davix:ssl ca check = yes
+
+# --- Nextcloud sidecar (occ + POSIX shm; no token files) ---
+# occ must be local: NC html + config.php mounted in this container or host.
+# Token name is this Samba instance (default samba@%h). Only that name is
+# deleted-and-recreated; other Samba boxes keep their own tokens.
+[nc-home]
+    path = /
+    kernel share modes = no
+    vfs objects = catia fruit davix
+    davix:protocol = nextcloud
+    davix:files root = http://127.0.0.1/remote.php/dav/files/%U/
+    davix:uploads root = http://127.0.0.1/remote.php/dav/uploads/%U/
+    davix:userid = %U
+    davix:username = %U
+    davix:sidecar = yes
+    davix:occ = /var/www/html/occ
+    davix:php = php
+    davix:occ user = www-data
+    davix:token name = samba@%h
+    davix:staging directory = /var/cache/vfs-davix
+    davix:ssl ca check = yes
