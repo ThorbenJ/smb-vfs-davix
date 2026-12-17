@@ -27,6 +27,14 @@ A `.so` is not universal. Rebuild when the container Samba minor (VFS
 interface) moves. Tarball overlays `/usr` on that image and **bundles
 `libdavix+.so`**.
 
+Out-of-tree compile needs a **configured and waf-built** Samba 4.25.3 source
+tree (`includes.h` / generated NDR). Distro `samba-devel` is not enough.
+
+davix+ **v2026.12.17a** is linked against `libssl.so.3` and `libxml2.so.2`.
+Fedora 45 ships `libssl.so.4` and `libxml2.so.16`. Until davix+ is rebuilt
+for this image, install `openssl3-libs` and `libxml2_2.13` on the runtime
+container. smbd on this pin **loads** `davix.so` (VFS init succeeds).
+
 ## Stack
 
 ```

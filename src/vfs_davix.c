@@ -11,8 +11,8 @@
 #include "includes.h"
 #include "smbd/smbd.h"
 #include "lib/util/tevent_unix.h"
+#include "lib/util/statvfs.h"
 #include "system/filesys.h"
-#include "ntstatus.h"
 
 #include <davix.h>
 #include <fcntl.h>
@@ -107,42 +107,24 @@ static char *davix_parm_sub(TALLOC_CTX *ctx,
 			    const char *def)
 {
 	int snum = SNUM(handle->conn);
-	const char *raw;
-	const char *user = "";
-	const char *dom = "";
+	const struct loadparm_substitution *lp_sub =
+		loadparm_s3_global_substitution();
 
-	raw = lp_parm_const_string(snum, "davix", opt, def);
-	if (raw == NULL) {
-		return NULL;
-	}
-	if (handle->conn->session_info != NULL &&
-	    handle->conn->session_info->unix_info != NULL) {
-		if (handle->conn->session_info->unix_info->sanitized_username) {
-			user = handle->conn->session_info->unix_info->sanitized_username;
-		} else if (handle->conn->session_info->unix_info->unix_name) {
-			user = handle->conn->session_info->unix_info->unix_name;
-		}
-	}
-	if (handle->conn->session_info != NULL &&
-	    handle->conn->session_info->info != NULL &&
-	    handle->conn->session_info->info->domain_name != NULL) {
-		dom = handle->conn->session_info->info->domain_name;
-	}
-	return talloc_sub_basic(ctx, user, dom, raw);
+	return lp_parm_substituted_string(ctx, lp_sub, snum, "davix", opt, def);
 }
 
 static int davix_protocol_from_str(const char *s)
 {
-	if (s == NULL || strcasecmp(s, "nextcloud") == 0) {
+	if (s == NULL || strcasecmp_m(s, "nextcloud") == 0) {
 		return DAVIX_PROTOCOL_NEXTCLOUD;
 	}
-	if (strcasecmp(s, "webdav") == 0) {
+	if (strcasecmp_m(s, "webdav") == 0) {
 		return DAVIX_PROTOCOL_WEBDAV;
 	}
-	if (strcasecmp(s, "auto") == 0) {
+	if (strcasecmp_m(s, "auto") == 0) {
 		return DAVIX_PROTOCOL_AUTO;
 	}
-	if (strcasecmp(s, "http") == 0) {
+	if (strcasecmp_m(s, "http") == 0) {
 		return DAVIX_PROTOCOL_HTTP;
 	}
 	return DAVIX_PROTOCOL_NEXTCLOUD;
@@ -494,7 +476,7 @@ static int davix_connect(struct vfs_handle_struct *handle,
 	}
 
 	SMB_VFS_HANDLE_SET_DATA(handle, cfg, davix_config_free,
-				struct davix_config);
+				struct davix_config, return -1);
 	lp_do_parameter(snum, "smbd async dosmode", "false");
 	(void)service;
 	(void)user;

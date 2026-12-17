@@ -15,28 +15,29 @@ ENV SAMBA_VERSION=${SAMBA_VERSION} \
 
 RUN dnf -y install \
         gcc gcc-c++ cmake ninja-build pkgconf-pkg-config \
-        python3 perl tar gzip curl ca-certificates \
+        python3 perl perl-Parse-Yapp tar gzip curl ca-certificates \
+        flex bison \
         gnutls-devel jansson-devel libacl-devel libattr-devel \
         libtasn1-devel libxcrypt-devel openldap-devel pam-devel \
         popt-devel readline-devel zlib-devel libuuid-devel \
-        libarchive-devel dbus-devel cups-devel \
+        libarchive-devel dbus-devel cups-devel lmdb-devel libicu-devel \
         libtalloc-devel libtevent-devel libtdb-devel libldb-devel \
         samba-devel \
     && dnf clean all
 
-WORKDIR /src
-COPY . /src
-
 # Samba source: out-of-tree VFS needs configured includes.h / vfs.h.
+# Keep this layer before COPY so source edits do not re-run waf.
 RUN curl -fsSL -o /tmp/samba.tar.gz \
         "https://download.samba.org/pub/samba/stable/samba-${SAMBA_VERSION}.tar.gz" \
     && mkdir -p /opt/samba-src \
     && tar -C /opt/samba-src --strip-components=1 -xzf /tmp/samba.tar.gz \
     && rm /tmp/samba.tar.gz \
     && cd /opt/samba-src \
-    && ./configure --without-ad-dc --disable-python --without-gpgme \
-         --without-cluster-support --disable-cups --without-lmdb \
-         --without-fam --without-dmapi --without-profiling-data
+    && ./configure --without-ad-dc --disable-python --without-gpgme
+
+# includes.h needs generated NDR / param headers (not produced by configure).
+RUN cd /opt/samba-src && \
+    PYTHONHASHSEED=1 WAF_MAKE=1 python3 ./buildtools/bin/waf build -j"$(nproc)"
 
 # davix+ release tarball. PAIR: amd64|arm64. Layout is usr/lib64.
 RUN pair="${TARGETARCH}"; \
@@ -54,22 +55,27 @@ RUN pair="${TARGETARCH}"; \
 
 ENV PKG_CONFIG_PATH=/usr/lib64/pkgconfig
 
-RUN cmake -S /src -B /build -G Ninja \
+WORKDIR /src
+COPY . /src
+
+RUN set -eux; \
+    cmake -S /src -B /build -G Ninja \
         -DCMAKE_BUILD_TYPE=RelWithDebInfo \
         -DSAMBA_SOURCE_DIR=/opt/samba-src \
         -DCMAKE_INSTALL_PREFIX=/usr \
-        -DCMAKE_INSTALL_LIBDIR=lib64 \
-    && cmake --build /build \
-    && cmake --install /build --prefix /stage/usr \
-    && mkdir -p /stage/usr/lib64 /stage/usr/lib64/pkgconfig \
-                /stage/usr/share/doc/vfs-davix \
-    && cp -a /usr/lib64/libdavix+* /stage/usr/lib64/ \
-    && cp -a /usr/lib64/pkgconfig/davix+.pc /stage/usr/lib64/pkgconfig/ \
-    && cp /src/README.md /src/LICENSE /stage/usr/share/doc/vfs-davix/ \
-    && pair="${TARGETARCH}"; \
-       if [ "$pair" = "arm64" ] || [ "$pair" = "aarch64" ]; then pair=arm64; else pair=amd64; fi; \
-       mkdir -p /out; \
-       tar -C /stage -czf "/out/vfs-davix-linux-${pair}.tar.gz" usr; \
-       ls -l /out
+        -DCMAKE_INSTALL_LIBDIR=lib64; \
+    cmake --build /build; \
+    cmake --install /build --prefix /stage/usr; \
+    mkdir -p /stage/usr/lib64 /stage/usr/lib64/pkgconfig \
+             /stage/usr/share/doc/vfs-davix; \
+    cp -a /usr/lib64/libdavix+* /stage/usr/lib64/; \
+    cp -a /usr/lib64/pkgconfig/davix+.pc /stage/usr/lib64/pkgconfig/; \
+    cp /src/README.md /src/LICENSE /stage/usr/share/doc/vfs-davix/; \
+    pair="${TARGETARCH}"; \
+    if [ "$pair" = "arm64" ] || [ "$pair" = "aarch64" ]; then pair=arm64; else pair=amd64; fi; \
+    mkdir -p /out; \
+    tar -C /stage -czf "/out/vfs-davix-linux-${pair}.tar.gz" usr; \
+    tar -tzf "/out/vfs-davix-linux-${pair}.tar.gz" | grep -E 'samba/vfs/davix\.so|libdavix\+'; \
+    ls -l /out
 
 CMD ["ls", "-l", "/out"]

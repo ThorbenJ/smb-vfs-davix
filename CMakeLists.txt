@@ -13,28 +13,35 @@ if(NOT SAMBA_SOURCE_DIR)
   message(FATAL_ERROR "SAMBA_SOURCE_DIR must point at a configured Samba source tree")
 endif()
 
+# Do not add lib/util: it shadows POSIX <signal.h> and <time.h>.
 set(SAMBA_INCLUDES
+  ${SAMBA_SOURCE_DIR}/bin/default
+  ${SAMBA_SOURCE_DIR}/bin/default/include
+  ${SAMBA_SOURCE_DIR}/bin/default/include/public
+  ${SAMBA_SOURCE_DIR}/bin/default/source3
+  ${SAMBA_SOURCE_DIR}/bin/default/librpc
+  ${SAMBA_SOURCE_DIR}/bin/default/librpc/gen_ndr
   ${SAMBA_SOURCE_DIR}
   ${SAMBA_SOURCE_DIR}/include
-  ${SAMBA_SOURCE_DIR}/lib
+  ${SAMBA_SOURCE_DIR}/include/public
   ${SAMBA_SOURCE_DIR}/lib/replace
-  ${SAMBA_SOURCE_DIR}/lib/util
-  ${SAMBA_SOURCE_DIR}/lib/tevent
-  ${SAMBA_SOURCE_DIR}/lib/talloc
+  ${SAMBA_SOURCE_DIR}/dynconfig
   ${SAMBA_SOURCE_DIR}/source3
   ${SAMBA_SOURCE_DIR}/source3/include
   ${SAMBA_SOURCE_DIR}/source3/lib
   ${SAMBA_SOURCE_DIR}/source3/smbd
-  ${SAMBA_SOURCE_DIR}/bin/default
-  ${SAMBA_SOURCE_DIR}/bin/default/include
-  ${SAMBA_SOURCE_DIR}/bin/default/source3
-  ${SAMBA_SOURCE_DIR}/bin/default/lib
-  ${SAMBA_SOURCE_DIR}/bin/default/lib/util
 )
+
+# occ/shm helper is POSIX-only; Samba -I paths shadow <time.h>/<signal.h>.
+add_library(davix_occ OBJECT src/vfs_davix_occ.c)
+set_property(TARGET davix_occ PROPERTY POSITION_INDEPENDENT_CODE ON)
+target_include_directories(davix_occ PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_definitions(davix_occ PRIVATE _GNU_SOURCE=1)
+target_compile_options(davix_occ PRIVATE -Wall -Wextra -Wno-unused-parameter -fPIC)
 
 add_library(davix MODULE
   src/vfs_davix.c
-  src/vfs_davix_occ.c
+  $<TARGET_OBJECTS:davix_occ>
 )
 set_target_properties(davix PROPERTIES
   PREFIX ""
@@ -48,7 +55,11 @@ target_include_directories(davix PRIVATE
 )
 target_compile_definitions(davix PRIVATE
   _SAMBA_BUILD_=4
-  HAVE_CONFIG_H
+  HAVE_CONFIG_H=1
+  __STDC_WANT_LIB_EXT1__=1
+  _GNU_SOURCE=1
+  _XOPEN_SOURCE_EXTENDED=1
+  _REENTRANT
 )
 target_compile_options(davix PRIVATE
   ${DAVIXPLUS_CFLAGS_OTHER}
