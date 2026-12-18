@@ -1457,12 +1457,20 @@ static NTSTATUS davix_fget_nt_acl(struct vfs_handle_struct *handle,
 				  TALLOC_CTX *mem_ctx,
 				  struct security_descriptor **ppdesc)
 {
-	(void)handle;
-	(void)fsp;
+	const char *name;
+
 	(void)security_info;
-	(void)mem_ctx;
-	(void)ppdesc;
-	return NT_STATUS_NOT_IMPLEMENTED;
+	if (!VALID_STAT(fsp->fsp_name->st) &&
+	    davix_fstat(handle, fsp, &fsp->fsp_name->st) != 0) {
+		return map_nt_error_from_unix(errno);
+	}
+	name = fsp->fsp_name->base_name != NULL ? fsp->fsp_name->base_name
+						: ".";
+	return make_default_filesystem_acl(mem_ctx,
+					   DEFAULT_ACL_POSIX,
+					   name,
+					   &fsp->fsp_name->st,
+					   ppdesc);
 }
 
 static NTSTATUS davix_fset_nt_acl(struct vfs_handle_struct *handle,
@@ -1474,53 +1482,7 @@ static NTSTATUS davix_fset_nt_acl(struct vfs_handle_struct *handle,
 	(void)fsp;
 	(void)security_info_sent;
 	(void)psd;
-	return NT_STATUS_NOT_IMPLEMENTED;
-}
-
-static NTSTATUS davix_durable_cookie(struct vfs_handle_struct *handle,
-				     struct files_struct *fsp,
-				     TALLOC_CTX *mem_ctx,
-				     DATA_BLOB *cookie)
-{
-	(void)handle;
-	(void)fsp;
-	(void)mem_ctx;
-	(void)cookie;
-	return NT_STATUS_NOT_IMPLEMENTED;
-}
-
-static NTSTATUS davix_durable_disconnect(struct vfs_handle_struct *handle,
-					 struct files_struct *fsp,
-					 const DATA_BLOB old_cookie,
-					 TALLOC_CTX *mem_ctx,
-					 DATA_BLOB *new_cookie)
-{
-	(void)handle;
-	(void)fsp;
-	(void)old_cookie;
-	(void)mem_ctx;
-	(void)new_cookie;
-	return NT_STATUS_NOT_IMPLEMENTED;
-}
-
-static NTSTATUS davix_durable_reconnect(struct vfs_handle_struct *handle,
-					struct smb_request *smb1req,
-					struct smbXsrv_open *op,
-					const DATA_BLOB old_cookie,
-					const struct smb2_lease *lease,
-					TALLOC_CTX *mem_ctx,
-					struct files_struct **fsp,
-					DATA_BLOB *new_cookie)
-{
-	(void)handle;
-	(void)smb1req;
-	(void)op;
-	(void)old_cookie;
-	(void)lease;
-	(void)mem_ctx;
-	(void)fsp;
-	(void)new_cookie;
-	return NT_STATUS_NOT_IMPLEMENTED;
+	return NT_STATUS_OK;
 }
 
 static struct vfs_fn_pointers davix_fns = {
@@ -1578,10 +1540,6 @@ static struct vfs_fn_pointers davix_fns = {
 
 	.fget_nt_acl_fn = davix_fget_nt_acl,
 	.fset_nt_acl_fn = davix_fset_nt_acl,
-
-	.durable_cookie_fn = davix_durable_cookie,
-	.durable_disconnect_fn = davix_durable_disconnect,
-	.durable_reconnect_fn = davix_durable_reconnect,
 };
 
 NTSTATUS samba_init_module(TALLOC_CTX *ctx);
