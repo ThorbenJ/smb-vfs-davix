@@ -4,7 +4,7 @@ ARG FEDORA_VERSION=45
 FROM fedora:${FEDORA_VERSION}
 
 ARG SAMBA_VERSION=4.25.3
-ARG DAVIXPLUS_TAG=v2026.12.17a
+ARG DAVIXPLUS_TAG=v2026.12.18a
 ARG DAVIXPLUS_SHA256
 ARG TARGETARCH=amd64
 
@@ -39,7 +39,8 @@ RUN curl -fsSL -o /tmp/samba.tar.gz \
 RUN cd /opt/samba-src && \
     PYTHONHASHSEED=1 WAF_MAKE=1 python3 ./buildtools/bin/waf build -j"$(nproc)"
 
-# davix+ release tarball. PAIR: amd64|arm64. Layout is usr/lib64.
+# davix+ release tarball. PAIR: amd64|arm64.
+# GHA ubuntu may ship usr/lib (arm64) or usr/lib64 (amd64); Fedora wants lib64.
 RUN pair="${TARGETARCH}"; \
     if [ "$pair" = "arm64" ] || [ "$pair" = "aarch64" ]; then pair=arm64; \
     else pair=amd64; fi; \
@@ -50,6 +51,14 @@ RUN pair="${TARGETARCH}"; \
     fi; \
     tar -C / -xzf /tmp/davixplus.tar.gz; \
     rm /tmp/davixplus.tar.gz; \
+    if [ -e /usr/lib/libdavix+.so ] && [ ! -e /usr/lib64/libdavix+.so ]; then \
+      mkdir -p /usr/lib64/pkgconfig; \
+      cp -a /usr/lib/libdavix+* /usr/lib64/; \
+      if [ -f /usr/lib/pkgconfig/davix+.pc ]; then \
+        sed -e 's|\${prefix}/lib|\${prefix}/lib64|g' \
+          /usr/lib/pkgconfig/davix+.pc > /usr/lib64/pkgconfig/davix+.pc; \
+      fi; \
+    fi; \
     ldconfig; \
     PKG_CONFIG_PATH=/usr/lib64/pkgconfig pkg-config --exists davix+
 
