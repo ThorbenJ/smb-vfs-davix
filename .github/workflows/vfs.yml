@@ -9,11 +9,11 @@ permissions:
   contents: write
 
 env:
-  DAVIXPLUS_TAG: v2026.12.18a
+  DAVIXPLUS_TAG: v2026.12.18b
   SAMBA_VERSION: "4.25.3"
   FEDORA_VERSION: "45"
-  DAVIXPLUS_AMD64_SHA256: 0ddfee6e9d97b6d6805b275e41167c807cadcff835b6578349ca315d95e52882
-  DAVIXPLUS_ARM64_SHA256: 7d7a0385c07db4f55465ef6d4eebe5d6fd2c8b060443383182fc92a3e439e333
+  DAVIXPLUS_AMD64_SHA256: 571b05efa43569531de1255547e5a2c57d82f7d55b9732344c29908f6a89ba41
+  DAVIXPLUS_ARM64_SHA256: 5e5723f32bbb3be3ebce5f8ea82f3e69ce0a19c7272bf9296a2ede39eec87491
   SAMBA_SERVER_IMAGE: quay.io/samba.org/samba-server:latest
   SAMBA_SERVER_DIGEST: sha256:05d41456dba7aa93dc6e640943b8654c432199c8345795378283cd715e965f95
 
@@ -25,10 +25,10 @@ jobs:
         include:
           - runner: ubuntu-24.04
             pair: amd64
-            sha256: 0ddfee6e9d97b6d6805b275e41167c807cadcff835b6578349ca315d95e52882
+            sha256: 571b05efa43569531de1255547e5a2c57d82f7d55b9732344c29908f6a89ba41
           - runner: ubuntu-24.04-arm
             pair: arm64
-            sha256: 7d7a0385c07db4f55465ef6d4eebe5d6fd2c8b060443383182fc92a3e439e333
+            sha256: 5e5723f32bbb3be3ebce5f8ea82f3e69ce0a19c7272bf9296a2ede39eec87491
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
