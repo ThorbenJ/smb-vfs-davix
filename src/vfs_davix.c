@@ -208,16 +208,7 @@ static void davix_stat_to_smb(SMB_STRUCT_STAT *dst, const struct stat *src)
 	dst->st_ex_dev = src->st_dev;
 	dst->st_ex_ino = src->st_ino;
 	dst->st_ex_mode = src->st_mode;
-	/*
-	 * Samba VALID_STAT() is (st_ex_nlink != 0). davix+ WebDAV leaves
-	 * nlink optional (0), which then fails unix_convert as
-	 * NT_STATUS_OBJECT_PATH_NOT_FOUND even when S_ISDIR.
-	 */
-	if (src->st_nlink != 0) {
-		dst->st_ex_nlink = src->st_nlink;
-	} else {
-		dst->st_ex_nlink = S_ISDIR(src->st_mode) ? 2 : 1;
-	}
+	dst->st_ex_nlink = src->st_nlink;
 	dst->st_ex_uid = src->st_uid;
 	dst->st_ex_gid = src->st_gid;
 	dst->st_ex_rdev = src->st_rdev;
