@@ -301,6 +301,23 @@ static int davix_apply_params(struct davix_config *cfg,
 	}
 	staging = lp_parm_const_string(snum, "davix", "staging directory", NULL);
 	if (staging) {
+		if (access(staging, W_OK) != 0) {
+			if (geteuid() == 0) {
+				if (mkdir(staging, 01777) == -1 &&
+				    errno != EEXIST) {
+					DBG_ERR("davix: mkdir staging %s: %s\n",
+						staging, strerror(errno));
+				} else if (chmod(staging, 01777) == -1) {
+					DBG_ERR("davix: chmod staging %s: %s\n",
+						staging, strerror(errno));
+				}
+			}
+		}
+		if (access(staging, W_OK) != 0) {
+			DBG_ERR("davix: staging %s not writable, using /tmp\n",
+				staging);
+			staging = "/tmp";
+		}
 		davix_params_set_staging_directory(cfg->params, staging);
 	}
 	ssl = lp_parm_bool(snum, "davix", "ssl ca check", true) ? 1 : 0;
