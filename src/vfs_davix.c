@@ -1135,6 +1135,7 @@ static int davix_unlinkat(struct vfs_handle_struct *handle,
 	if (url == NULL) {
 		return -1;
 	}
+	DBG_INFO("davix: unlinkat flags=0x%x url=%s\n", flags, url);
 	if (flags & AT_REMOVEDIR) {
 		rc = davix_posix_rmdir(cfg->posix, cfg->params, url, &err);
 	} else {
@@ -1542,7 +1543,7 @@ static NTSTATUS davix_fget_nt_acl(struct vfs_handle_struct *handle,
 	name = fsp->fsp_name->base_name != NULL ? fsp->fsp_name->base_name
 						: ".";
 	return make_default_filesystem_acl(mem_ctx,
-					   DEFAULT_ACL_POSIX,
+					   DEFAULT_ACL_EVERYONE,
 					   name,
 					   &fsp->fsp_name->st,
 					   ppdesc);
