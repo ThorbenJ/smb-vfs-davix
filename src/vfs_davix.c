@@ -553,8 +553,17 @@ static int davix_fstatvfs(struct vfs_handle_struct *handle,
 static uint32_t davix_fs_capabilities(struct vfs_handle_struct *handle,
 				      enum timestamp_set_resolution *p_ts_res)
 {
-	uint32_t caps = vfs_get_fs_capabilities(handle->conn, p_ts_res);
-	return caps;
+	(void)handle;
+	/*
+	 * Samba vfs_get_fs_capabilities() pathref-opens "." on path=/ to
+	 * probe mtime resolution. This backend is opaque WebDAV; that open
+	 * is not a local directory and PANICed talloc in davix_openat.
+	 * Nextcloud X-OC-MTime is unix seconds.
+	 */
+	if (p_ts_res != NULL) {
+		*p_ts_res = TIMESTAMP_SET_SECONDS;
+	}
+	return FILE_CASE_SENSITIVE_SEARCH | FILE_CASE_PRESERVED_NAMES;
 }
 
 static int davix_stat_url(struct vfs_handle_struct *handle,
@@ -700,7 +709,7 @@ static int davix_openat(struct vfs_handle_struct *handle,
 		errno = ENOMEM;
 		return -1;
 	}
-	url = davix_url(handle->conn, cfg, rel);
+	url = davix_url(talloc_tos(), cfg, rel);
 	TALLOC_FREE(rel);
 	if (url == NULL) {
 		return -1;
@@ -724,7 +733,7 @@ static int davix_openat(struct vfs_handle_struct *handle,
 		}
 		ext->dfd = NULL;
 		ext->memfd = memfd;
-		ext->url = talloc_strdup(ext, url);
+		ext->url = talloc_strdup(fsp, url);
 		TALLOC_FREE(url);
 		return memfd;
 	}
@@ -768,7 +777,7 @@ static int davix_openat(struct vfs_handle_struct *handle,
 	}
 	ext->dfd = dfd;
 	ext->memfd = memfd;
-	ext->url = talloc_strdup(ext, url);
+	ext->url = talloc_strdup(fsp, url);
 	TALLOC_FREE(url);
 	return kfd;
 }
