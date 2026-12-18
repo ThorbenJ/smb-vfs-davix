@@ -90,6 +90,15 @@ static int davix_errno_from_err(davix_error_t err)
 static int davix_fail(davix_error_t *err)
 {
 	int e = davix_errno_from_err(err ? *err : NULL);
+	if (err != NULL && *err != NULL) {
+		DBG_ERR("davix: fail errno=%d code=0x%x scope=%s msg=%s\n",
+			e,
+			davix_error_code(*err),
+			davix_error_scope(*err),
+			davix_error_msg(*err));
+	} else {
+		DBG_ERR("davix: fail errno=%d (no davix error)\n", e);
+	}
 	davix_error_clear(err);
 	errno = e;
 	return -1;
@@ -694,7 +703,8 @@ static int davix_openat(struct vfs_handle_struct *handle,
 	SMB_VFS_HANDLE_GET_DATA(handle, cfg, struct davix_config, return -1);
 
 	if ((how->resolve & ~(VFS_OPEN_HOW_WITH_BACKUP_INTENT |
-			      VFS_OPEN_HOW_RESOLVE_NO_XDEV)) != 0) {
+			      VFS_OPEN_HOW_RESOLVE_NO_XDEV |
+			      VFS_OPEN_HOW_RESOLVE_NO_SYMLINKS)) != 0) {
 		errno = ENOSYS;
 		return -1;
 	}
@@ -715,7 +725,54 @@ static int davix_openat(struct vfs_handle_struct *handle,
 		return -1;
 	}
 
+	DBG_INFO("davix: openat pathref=%d flags=0%o resolve=0x%llx url=%s\n",
+		 (int)fsp->fsp_flags.is_pathref,
+		 flags,
+		 (unsigned long long)how->resolve,
+		 url);
+
 	fsp->fsp_flags.have_proc_fds = false;
+
+	if ((flags & O_CREAT) && (flags & O_DIRECTORY)) {
+		mode_t mode = how->mode != 0 ? how->mode : 0755;
+		int rc;
+
+		rc = davix_posix_mkdir(cfg->posix, cfg->params, url, mode,
+				       &err);
+		if (rc != 0 && davix_maybe_remint(handle, cfg, err) == 1) {
+			davix_error_clear(&err);
+			rc = davix_posix_mkdir(cfg->posix, cfg->params, url,
+					       mode, &err);
+		}
+		if (rc != 0) {
+			int e = davix_errno_from_err(err);
+			if (e != EEXIST || (flags & O_EXCL)) {
+				TALLOC_FREE(url);
+				return davix_fail(&err);
+			}
+			davix_error_clear(&err);
+		} else {
+			davix_error_clear(&err);
+		}
+		memfd = memfd_create("vfs_davix", 0);
+		if (memfd < 0) {
+			TALLOC_FREE(url);
+			return -1;
+		}
+		ext = (struct davix_fsp_ext *)VFS_ADD_FSP_EXTENSION(
+			handle, fsp, struct davix_fsp_ext, NULL);
+		if (ext == NULL) {
+			close(memfd);
+			TALLOC_FREE(url);
+			errno = ENOMEM;
+			return -1;
+		}
+		ext->dfd = NULL;
+		ext->memfd = memfd;
+		ext->url = talloc_strdup(fsp, url);
+		TALLOC_FREE(url);
+		return memfd;
+	}
 
 	if (fsp->fsp_flags.is_pathref) {
 		memfd = memfd_create("vfs_davix", 0);
@@ -1025,6 +1082,7 @@ static int davix_mkdirat(struct vfs_handle_struct *handle,
 	if (url == NULL) {
 		return -1;
 	}
+	DBG_INFO("davix: mkdirat url=%s\n", url);
 	rc = davix_posix_mkdir(cfg->posix, cfg->params, url, mode, &err);
 	if (rc != 0 && davix_maybe_remint(handle, cfg, err) == 1) {
 		davix_error_clear(&err);
