@@ -504,6 +504,11 @@ static int davix_connect(struct vfs_handle_struct *handle,
 	SMB_VFS_HANDLE_SET_DATA(handle, cfg, davix_config_free,
 				struct davix_config, return -1);
 	lp_do_parameter(snum, "smbd async dosmode", "false");
+	/*
+	 * Samba's atomic mkdir uses a .::TMPNAME:D:... child. Nextcloud
+	 * MKCOL of that name is HTTP 400.
+	 */
+	lp_do_parameter(snum, "vfs mkdir use tmp name", "no");
 	(void)service;
 	(void)user;
 	return 0;

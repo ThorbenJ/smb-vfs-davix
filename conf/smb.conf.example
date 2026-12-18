@@ -15,6 +15,8 @@
     davix:password file = /var/lib/vfs-davix/tokens/%U
     davix:staging directory = /var/cache/vfs-davix
     davix:ssl ca check = yes
+    # connect() also forces this off: Nextcloud rejects Samba .::TMPNAME: MKCOL.
+    vfs mkdir use tmp name = no
 
 # --- Nextcloud sidecar (occ + POSIX shm; no token files) ---
 # occ must be local: NC html + config.php mounted in this container or host.
@@ -36,3 +38,4 @@
     davix:token name = samba@%h
     davix:staging directory = /var/cache/vfs-davix
     davix:ssl ca check = yes
+    vfs mkdir use tmp name = no
