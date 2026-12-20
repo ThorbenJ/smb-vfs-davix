@@ -18,8 +18,8 @@ License: LGPL-2.1-or-later. Copyright Thorben Jändling 2026.
 
 ## Built against
 
-- Samba **4.25.3** on Fedora 45 (`quay.io/samba.org/samba-server:latest`
-  `@sha256:05d41456dba7aa93dc6e640943b8654c432199c8345795378283cd715e965f95`)
+- Samba **4.25.3** on Fedora 45 (`quay.io/samba.org/samba-server:default-fedora-any`
+  `@sha256:130246d8aaa455c1267491fa7aa643cbc00dc2c6d0f84269cb15fee4e7305216`)
 - davix+ **v2026.12.18b**
 - Module dir on that image: `/usr/lib64/samba/vfs/`
 
@@ -73,24 +73,22 @@ token:
 
 1. Look up `%U` in a **single POSIX shm** cache shared by all smbd children
    (`shm_open("/vfs-davix-tokens")`, mode 0600, tmpfs — not a disk file).
-2. Miss: run local `occ` (`user:auth-tokens:list|delete|add`). No matching NC
-   user → fail this share connect (looks like a failed login if this is the
-   only share).
-3. Token **name** identifies **this** Samba, default `samba@%h`. Only tokens
-   with that exact name are deleted-and-recreated. A second Samba using
-   `samba@otherhost` is left alone.
+2. Miss: mint via `occ` (`user:auth-tokens:list|delete|add`). No matching NC
+   user → fail this share connect.
+3. Token **name** identifies **this** Samba, default `samba@%h`. It does not
+   include the NC userid. Only tokens with that exact name are
+   deleted-and-recreated. A k8s sidecar should set a stable name
+   (`samba@testdev`) because `%h` is the pod hostname.
 4. Store the secret in shm and pass it to `davix_params_set_login_password`.
 
-`occ` must be runnable **here** (Nextcloud html + `config.php` mounted:
-co-container in the NC pod, or same host). This module does not `kubectl
-exec`. Sidecar never writes token files.
+Sidecar never writes token files. `davix:password file` on a sidecar share
+fails the tcon. Password-file mode (`davix:sidecar = no`) stays for tests.
 
-On davix authentication failure (`AuthenticationError` /
-`LoginPasswordError`), remint once and retry. File `PermissionRefused` is not
-a remint.
+Two mint transports. Sidecar requires **socket** or **(php + occ)**. If both
+are set, **socket wins**.
 
-Named POSIX shm may outlive smbd until reboot or `shm_unlink`. Node reboot
-drops keys.
+**exec** — Samba can see Nextcloud’s php/occ (same host, or html mounted
+here):
 
 ```
 davix:sidecar = yes
@@ -100,9 +98,49 @@ davix:occ user = www-data
 davix:token name = samba@%h
 ```
 
+**socket** — Samba is a k8s extra container. Nextcloud runs
+`scripts/occ-sock.php` (supervised by `scripts/occ-sock.sh`) and listens on a
+unix socket. vfs `connect()`s to that path. Default socket file
+`/run/nc-neighbour/occ.sock`. The parent directory is the shared mount
+(emptyDir); this module only connects to the file.
+
+```
+davix:sidecar = yes
+davix:occ socket = /run/nc-neighbour/occ.sock
+davix:token name = samba@testdev
+```
+
+Background `occ-sock.sh` from Nextcloud `before-starting`. A kubelet postStart
+that never exits keeps the pod unready. Overlay images do not ship PHP; ABK
+ConfigMaps the two scripts from git or from `usr/share/doc/vfs-davix/` in the
+tarball.
+
+Protocol v1, one JSON line each way. Allowlisted ops only:
+
+```
+{"op":"token-list","user":"localadmin"}
+{"op":"token-delete","user":"localadmin","id":"123"}
+{"op":"token-add","user":"localadmin","name":"samba@nas"}
+```
+
+```
+{"exit":0,"out":"…","err":"…"}
+```
+
+`user` is `[A-Za-z0-9._-]`. Token `name` also allows `@`. vfs parses `out` as
+today (`user does not exist`, `app password:`, list JSON ids).
+
+On davix authentication failure (`AuthenticationError` /
+`LoginPasswordError`), remint once and retry. File `PermissionRefused` is not
+a remint.
+
+Named POSIX shm may outlive smbd until reboot or `shm_unlink`. Node reboot
+drops keys.
+
 Default sidecar is off.
 
-See `conf/smb.conf.example`.
+See `conf/smb.conf.example`. Tests 1–3: `tests/run-occ-sock.sh` on Linux
+(php-cli + gcc).
 
 ## Build
 
@@ -114,7 +152,7 @@ podman build -t vfs-davix -f Containerfile .
 ```
 
 Local smoke uses `/opt/podman/bin/podman` on the operator Mac. Overlay the
-release tarball onto `samba-server:latest`.
+release tarball onto `samba-server:default-fedora-any`.
 
 ## Releases
 
