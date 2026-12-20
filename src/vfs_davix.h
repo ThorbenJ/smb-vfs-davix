@@ -27,6 +27,7 @@ struct davix_occ_opts {
 	const char *php;
 	const char *occ;
 	const char *occ_user; /* run occ as this user when euid is 0 */
+	const char *socket;   /* unix socket; wins over php/occ when set */
 	int timeout_sec;
 };
 

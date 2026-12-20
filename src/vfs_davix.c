@@ -370,14 +370,17 @@ static int davix_sidecar_mint(struct vfs_handle_struct *handle,
 	char token[DAVIX_TOKEN_CACHE_SECRET_MAX];
 	int rc;
 
+	memset(&opts, 0, sizeof(opts));
 	opts.php = lp_parm_const_string(snum, "davix", "php", "php");
 	opts.occ = lp_parm_const_string(snum, "davix", "occ", NULL);
 	opts.occ_user = lp_parm_const_string(snum, "davix", "occ user",
 					     "www-data");
 	opts.timeout_sec = lp_parm_int(snum, "davix", "occ timeout", 15);
+	opts.socket = lp_parm_const_string(snum, "davix", "occ socket", NULL);
 
-	if (opts.occ == NULL) {
-		DBG_ERR("davix:sidecar requires davix:occ\n");
+	if (!(opts.socket && opts.socket[0]) &&
+	    !(opts.occ && opts.occ[0])) {
+		DBG_ERR("davix:sidecar requires davix:occ socket or davix:occ\n");
 		errno = EINVAL;
 		return -1;
 	}
@@ -460,6 +463,13 @@ static int davix_connect(struct vfs_handle_struct *handle,
 	}
 
 	if (cfg->sidecar) {
+		pwfile = davix_parm_sub(cfg, handle, "password file", NULL);
+		if (pwfile != NULL && pwfile[0] != '\0') {
+			DBG_ERR("davix:password file is invalid with davix:sidecar\n");
+			TALLOC_FREE(cfg);
+			errno = EINVAL;
+			return -1;
+		}
 		if (davix_sidecar_mint(handle, cfg, false) != 0) {
 			TALLOC_FREE(cfg);
 			return -1;
