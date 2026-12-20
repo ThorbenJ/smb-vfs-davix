@@ -1,5 +1,5 @@
-# Build vfs_davix against Fedora matching quay.io/samba.org/samba-server:latest
-# (Fedora 45 / Samba 4.25.3 at pin time).
+# Build vfs_davix against Fedora matching
+# quay.io/samba.org/samba-server:default-fedora-any (Fedora 45 / Samba 4.25.3).
 ARG FEDORA_VERSION=45
 FROM fedora:${FEDORA_VERSION}
 
@@ -75,16 +75,14 @@ RUN set -eux; \
         -DCMAKE_INSTALL_LIBDIR=lib64; \
     cmake --build /build; \
     cmake --install /build --prefix /stage/usr; \
-    mkdir -p /stage/usr/lib64 /stage/usr/lib64/pkgconfig \
-             /stage/usr/share/doc/vfs-davix; \
+    mkdir -p /stage/usr/lib64 /stage/usr/lib64/pkgconfig; \
     cp -a /usr/lib64/libdavix+* /stage/usr/lib64/; \
     cp -a /usr/lib64/pkgconfig/davix+.pc /stage/usr/lib64/pkgconfig/; \
-    cp /src/README.md /src/LICENSE /stage/usr/share/doc/vfs-davix/; \
     pair="${TARGETARCH}"; \
     if [ "$pair" = "arm64" ] || [ "$pair" = "aarch64" ]; then pair=arm64; else pair=amd64; fi; \
     mkdir -p /out; \
     tar -C /stage -czf "/out/vfs-davix-linux-${pair}.tar.gz" usr; \
-    tar -tzf "/out/vfs-davix-linux-${pair}.tar.gz" | grep -E 'samba/vfs/davix\.so|libdavix\+'; \
+    tar -tzf "/out/vfs-davix-linux-${pair}.tar.gz" | grep -E 'samba/vfs/davix\.so|libdavix\+|occ-sock\.php|occ-sock\.sh'; \
     ls -l /out
 
 CMD ["ls", "-l", "/out"]
