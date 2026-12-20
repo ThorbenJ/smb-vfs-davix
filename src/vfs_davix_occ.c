@@ -579,7 +579,7 @@ static int occ_fill_argv(const struct davix_occ_opts *opts,
 		snprintf(nameflag, nameflag_sz, "--name=%s", name);
 		argv[2] = "user:auth-tokens:add";
 		argv[3] = nameflag;
-		argv[4] = "--password-from-env";
+		argv[4] = "--no-interaction";
 		argv[5] = (char *)userid;
 		argv[6] = NULL;
 		break;
@@ -903,7 +903,7 @@ static int parse_app_password(const char *stdout_text, char *token_out, size_t n
 		return -EINVAL;
 	}
 	p++;
-	while (*p == ' ' || *p == '\t') {
+	while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') {
 		p++;
 	}
 	{

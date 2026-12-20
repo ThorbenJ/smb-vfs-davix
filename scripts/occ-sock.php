@@ -47,7 +47,9 @@ function occ_argv($op, $user, $id, $name)
 	case 'token-delete':
 		return array($php, $occ, 'user:auth-tokens:delete', $user, $id);
 	case 'token-add':
-		return array($php, $occ, 'user:auth-tokens:add', '--name=' . $name, '--password-from-env', $user);
+		/* No --password-from-env: empty NC_PASS is an error. -n mints
+		 * a device token without the user's login password (OIDC). */
+		return array($php, $occ, 'user:auth-tokens:add', '--name=' . $name, '-n', $user);
 	default:
 		return null;
 	}
@@ -112,7 +114,12 @@ function handle_line($line)
 	if ($argv === null) {
 		return array(2, '', 'op not allowed');
 	}
-	return run_occ($argv);
+	list($exit, $out, $err) = run_occ($argv);
+	if ($op === 'token-add' && $exit === 0 &&
+	    preg_match('/app password:\s*(\S+)/i', $out, $m)) {
+		$out = 'app password: ' . $m[1] . "\n";
+	}
+	return array($exit, $out, $err);
 }
 
 $dir = dirname($sockPath);

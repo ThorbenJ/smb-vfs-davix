@@ -128,7 +128,9 @@ Protocol v1, one JSON line each way. Allowlisted ops only:
 ```
 
 `user` is `[A-Za-z0-9._-]`. Token `name` also allows `@`. vfs parses `out` as
-today (`user does not exist`, `app password:`, list JSON ids).
+today (`user does not exist`, `app password:`, list JSON ids). Token add uses
+`--no-interaction` (not `--password-from-env`; empty `NC_PASS` is an error).
+The secret may sit on the next line after `app password:`.
 
 On davix authentication failure (`AuthenticationError` /
 `LoginPasswordError`), remint once and retry. File `PermissionRefused` is not

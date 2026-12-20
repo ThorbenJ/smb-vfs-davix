@@ -401,6 +401,8 @@ static int davix_sidecar_mint(struct vfs_handle_struct *handle,
 		return -1;
 	}
 	if (rc != 0) {
+		DBG_ERR("davix: sidecar mint failed rc=%d user='%s'\n",
+			rc, cfg->userid);
 		errno = -rc;
 		return -1;
 	}
@@ -414,7 +416,11 @@ static int davix_sidecar_mint(struct vfs_handle_struct *handle,
 		errno = ENOMEM;
 		return -1;
 	}
-	return davix_refresh_password(cfg);
+	/* connect() creates params after mint; remint already has them. */
+	if (cfg->params != NULL) {
+		return davix_refresh_password(cfg);
+	}
+	return 0;
 }
 
 static int davix_maybe_remint(struct vfs_handle_struct *handle,
