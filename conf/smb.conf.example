@@ -18,10 +18,10 @@
     # connect() also forces this off: Nextcloud rejects Samba .::TMPNAME: MKCOL.
     vfs mkdir use tmp name = no
 
-# --- Nextcloud sidecar exec (php+occ local; POSIX shm; no token files) ---
-# Token name is this Samba instance (default samba@%h). Only that name is
+# --- Nextcloud sidecar local (php+occ; POSIX shm; no token files) ---
+# Token name is this Samba instance (default Samba@%h). Only that name is
 # deleted-and-recreated; other Samba boxes keep their own tokens.
-[nc-home-exec]
+[nc-home-local]
     path = /
     kernel share modes = no
     vfs objects = catia fruit davix
@@ -31,29 +31,35 @@
     davix:userid = %U
     davix:username = %U
     davix:sidecar = yes
+    davix:occ protocol = local
     davix:occ = /var/www/html/occ
     davix:php = php
     davix:occ user = www-data
-    davix:token name = samba@%h
+    davix:token name = Samba@%h
     davix:staging directory = /var/cache/vfs-davix
     davix:ssl ca check = yes
     vfs mkdir use tmp name = no
 
-# --- Nextcloud sidecar socket (k8s extra container) ---
-# Nextcloud runs scripts/occ-sock.sh (php listen). Parent dir of the socket
-# is the shared emptyDir. davix:password file on a sidecar share is invalid.
+# --- Nextcloud sidecar k8s (separate Samba pod; kubectl exec into Nextcloud) ---
+# davix:password file on a sidecar share is invalid. Token name is the Samba
+# FQDN (not the pod hostname). WebDAV roots are the Nextcloud Service.
 [nc-home]
     path = /
     kernel share modes = no
     vfs objects = catia fruit davix
     davix:protocol = nextcloud
-    davix:files root = http://127.0.0.1/remote.php/dav/files/%U/
-    davix:uploads root = http://127.0.0.1/remote.php/dav/uploads/%U/
+    davix:files root = http://nextcloud.nextcloud.svc:8080/remote.php/dav/files/%U/
+    davix:uploads root = http://nextcloud.nextcloud.svc:8080/remote.php/dav/uploads/%U/
     davix:userid = %U
     davix:username = %U
     davix:sidecar = yes
-    davix:occ socket = /run/nc-neighbour/occ.sock
-    davix:token name = samba@%h
+    davix:occ protocol = k8s
+    davix:occ = /var/www/html/occ
+    davix:php = php
+    davix:k8s namespace = nextcloud
+    davix:k8s container = nextcloud
+    davix:k8s deployment = nextcloud
+    davix:token name = Samba@nextcloud.testdev.lan
     davix:staging directory = /var/cache/vfs-davix
     davix:ssl ca check = yes
     vfs mkdir use tmp name = no
