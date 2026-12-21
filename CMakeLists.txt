@@ -86,7 +86,5 @@ install(TARGETS davix LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}/samba/vfs)
 install(FILES
   README.md
   LICENSE
-  scripts/occ-sock.php
-  scripts/occ-sock.sh
   DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/doc/vfs-davix
 )

@@ -20,10 +20,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
-#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
-#include <sys/un.h>
 #include <sys/wait.h>
 #include <pthread.h>
 #include <unistd.h>
@@ -33,6 +31,9 @@
 #define SHM_NAME "/vfs-davix-tokens"
 #define SHM_MAGIC 0x44565831u /* DVX1 */
 #define SHM_SLOTS 256
+#define OCC_ARGV_MAX 20
+#define SA_NAMESPACE_PATH \
+	"/var/run/secrets/kubernetes.io/serviceaccount/namespace"
 
 struct davix_token_slot {
 	char userid[DAVIX_TOKEN_CACHE_USER_MAX];
@@ -291,110 +292,33 @@ static int token_id_ok(const char *s)
 	return charset_ok(s, 0, 32);
 }
 
-static int json_get_int(const char *json, const char *key, int *outv)
+static int k8s_name_ok(const char *s)
 {
-	char pat[64];
-	const char *p;
-	char *end;
-	long v;
-
-	if (json == NULL || key == NULL || outv == NULL) {
-		return -1;
-	}
-	snprintf(pat, sizeof(pat), "\"%s\"", key);
-	p = strstr(json, pat);
-	if (p == NULL) {
-		return -1;
-	}
-	p += strlen(pat);
-	while (*p == ' ' || *p == '\t') {
-		p++;
-	}
-	if (*p != ':') {
-		return -1;
-	}
-	p++;
-	while (*p == ' ' || *p == '\t') {
-		p++;
-	}
-	v = strtol(p, &end, 10);
-	if (end == p) {
-		return -1;
-	}
-	*outv = (int)v;
-	return 0;
+	return charset_ok(s, 0, 253);
 }
 
-static int json_get_string(const char *json, const char *key,
-			   char *dst, size_t n)
+static int read_sa_namespace(char *dst, size_t n)
 {
-	char pat[64];
-	const char *p;
-	size_t i = 0;
+	FILE *fp;
+	size_t i;
 
-	if (json == NULL || key == NULL || dst == NULL || n == 0) {
-		return -1;
+	if (dst == NULL || n == 0) {
+		return -EINVAL;
 	}
-	dst[0] = '\0';
-	snprintf(pat, sizeof(pat), "\"%s\"", key);
-	p = strstr(json, pat);
-	if (p == NULL) {
-		return -1;
+	fp = fopen(SA_NAMESPACE_PATH, "r");
+	if (fp == NULL) {
+		return -errno;
 	}
-	p += strlen(pat);
-	while (*p == ' ' || *p == '\t') {
-		p++;
+	if (fgets(dst, (int)n, fp) == NULL) {
+		fclose(fp);
+		return -EIO;
 	}
-	if (*p != ':') {
-		return -1;
+	fclose(fp);
+	i = strlen(dst);
+	while (i > 0 && (dst[i - 1] == '\n' || dst[i - 1] == '\r')) {
+		dst[--i] = '\0';
 	}
-	p++;
-	while (*p == ' ' || *p == '\t') {
-		p++;
-	}
-	if (*p != '"') {
-		return -1;
-	}
-	p++;
-	while (*p != '\0' && *p != '"') {
-		unsigned char c;
-		if (*p == '\\' && p[1] != '\0') {
-			p++;
-			switch (*p) {
-			case 'n':
-				c = '\n';
-				break;
-			case 'r':
-				c = '\r';
-				break;
-			case 't':
-				c = '\t';
-				break;
-			case '"':
-			case '\\':
-			case '/':
-				c = (unsigned char)*p;
-				break;
-			case 'u':
-				c = '?';
-				if (p[1] && p[2] && p[3] && p[4]) {
-					p += 4;
-				}
-				break;
-			default:
-				c = (unsigned char)*p;
-				break;
-			}
-			p++;
-		} else {
-			c = (unsigned char)*p++;
-		}
-		if (i + 1 < n) {
-			dst[i++] = (char)c;
-		}
-	}
-	dst[i] = '\0';
-	return *p == '"' ? 0 : -1;
+	return i > 0 ? 0 : -EINVAL;
 }
 
 static int occ_run_exec(const struct davix_occ_opts *opts, char *const argv[],
@@ -491,7 +415,6 @@ static int occ_run_exec(const struct davix_occ_opts *opts, char *const argv[],
 
 		wp = waitpid(pid, &status, WNOHANG);
 		if (wp == pid) {
-			/* drain */
 			while ((n = read(outp[0], tmp, sizeof(tmp))) > 0) {
 				occ_buf_append(&ob, tmp, (size_t)n);
 			}
@@ -537,16 +460,16 @@ done:
 	return rc;
 }
 
-static int occ_fill_argv(const struct davix_occ_opts *opts,
+static int occ_fill_tail(const struct davix_occ_opts *opts,
 			 enum davix_occ_op op,
 			 const char *userid, const char *id, const char *name,
 			 char *nameflag, size_t nameflag_sz,
-			 char *argv[], size_t argv_n)
+			 char *argv[], size_t argv_n, size_t start)
 {
 	const char *php;
 	const char *occ;
 
-	if (argv_n < 8) {
+	if (argv_n < start + 8) {
 		return -EINVAL;
 	}
 	php = opts && opts->php && opts->php[0] ? opts->php : "php";
@@ -554,230 +477,57 @@ static int occ_fill_argv(const struct davix_occ_opts *opts,
 	if (occ == NULL || occ[0] == '\0') {
 		return -EINVAL;
 	}
-	argv[0] = (char *)php;
-	argv[1] = (char *)occ;
+	argv[start] = (char *)php;
+	argv[start + 1] = (char *)occ;
 	switch (op) {
 	case DAVIX_OCC_LIST:
-		argv[2] = "user:auth-tokens:list";
-		argv[3] = "--output=json";
-		argv[4] = (char *)userid;
-		argv[5] = NULL;
+		argv[start + 2] = "user:auth-tokens:list";
+		argv[start + 3] = "--output=json";
+		argv[start + 4] = (char *)userid;
+		argv[start + 5] = NULL;
 		break;
 	case DAVIX_OCC_DELETE:
 		if (id == NULL || !token_id_ok(id)) {
 			return -EINVAL;
 		}
-		argv[2] = "user:auth-tokens:delete";
-		argv[3] = (char *)userid;
-		argv[4] = (char *)id;
-		argv[5] = NULL;
+		argv[start + 2] = "user:auth-tokens:delete";
+		argv[start + 3] = (char *)userid;
+		argv[start + 4] = (char *)id;
+		argv[start + 5] = NULL;
 		break;
 	case DAVIX_OCC_ADD:
 		if (name == NULL || !token_name_ok(name)) {
 			return -EINVAL;
 		}
 		snprintf(nameflag, nameflag_sz, "--name=%s", name);
-		argv[2] = "user:auth-tokens:add";
-		argv[3] = nameflag;
-		argv[4] = "--no-interaction";
-		argv[5] = (char *)userid;
-		argv[6] = NULL;
+		argv[start + 2] = "user:auth-tokens:add";
+		argv[start + 3] = nameflag;
+		argv[start + 4] = "--no-interaction";
+		argv[start + 5] = (char *)userid;
+		argv[start + 6] = NULL;
 		break;
 	default:
 		return -EINVAL;
 	}
 	return 0;
-}
-
-static int occ_format_req(enum davix_occ_op op, const char *userid,
-			  const char *id, const char *name,
-			  char *req, size_t reqsz)
-{
-	int n = -1;
-
-	switch (op) {
-	case DAVIX_OCC_LIST:
-		n = snprintf(req, reqsz,
-			     "{\"op\":\"token-list\",\"user\":\"%s\"}\n",
-			     userid);
-		break;
-	case DAVIX_OCC_DELETE:
-		if (id == NULL || !token_id_ok(id)) {
-			return -EINVAL;
-		}
-		n = snprintf(req, reqsz,
-			     "{\"op\":\"token-delete\",\"user\":\"%s\","
-			     "\"id\":\"%s\"}\n",
-			     userid, id);
-		break;
-	case DAVIX_OCC_ADD:
-		if (name == NULL || !token_name_ok(name)) {
-			return -EINVAL;
-		}
-		n = snprintf(req, reqsz,
-			     "{\"op\":\"token-add\",\"user\":\"%s\","
-			     "\"name\":\"%s\"}\n",
-			     userid, name);
-		break;
-	default:
-		return -EINVAL;
-	}
-	if (n < 0 || (size_t)n >= reqsz) {
-		return -ENAMETOOLONG;
-	}
-	return 0;
-}
-
-static int occ_run_socket(const struct davix_occ_opts *opts,
-			  enum davix_occ_op op,
-			  const char *userid, const char *id, const char *name,
-			  char *out, size_t outsz, char *err, size_t errsz)
-{
-	int fd = -1;
-	int rc = 0;
-	int tries = 0;
-	int exit_code = 0;
-	time_t deadline;
-	int timeout;
-	char req[512];
-	char reply[16384];
-	size_t got = 0;
-	struct sockaddr_un addr;
-	struct timeval tv;
-	ssize_t n;
-	const char *path;
-
-	if (out && outsz) {
-		out[0] = '\0';
-	}
-	if (err && errsz) {
-		err[0] = '\0';
-	}
-	timeout = opts && opts->timeout_sec > 0 ? opts->timeout_sec : 15;
-	deadline = time(NULL) + timeout;
-	path = opts->socket;
-	if (path == NULL || path[0] == '\0' ||
-	    strlen(path) >= sizeof(addr.sun_path)) {
-		return -EINVAL;
-	}
-	rc = occ_format_req(op, userid, id, name, req, sizeof(req));
-	if (rc != 0) {
-		return rc;
-	}
-
-	for (;;) {
-		fd = socket(AF_UNIX, SOCK_STREAM, 0);
-		if (fd < 0) {
-			return -errno;
-		}
-		memset(&addr, 0, sizeof(addr));
-		addr.sun_family = AF_UNIX;
-		snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", path);
-		if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
-			break;
-		}
-		rc = -errno;
-		close(fd);
-		fd = -1;
-		if (rc != -ECONNREFUSED && rc != -ENOENT) {
-			return rc;
-		}
-		if (time(NULL) >= deadline || tries++ >= 10) {
-			return rc == 0 ? -ETIMEDOUT : rc;
-		}
-		{
-			struct timespec ts = { 0, 200 * 1000 * 1000 };
-			nanosleep(&ts, NULL);
-		}
-	}
-
-	{
-		time_t left = deadline - time(NULL);
-		if (left < 1) {
-			left = 1;
-		}
-		tv.tv_sec = left;
-		tv.tv_usec = 0;
-		setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-		setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-	}
-
-	{
-		size_t off = 0;
-		size_t len = strlen(req);
-		while (off < len) {
-			n = write(fd, req + off, len - off);
-			if (n < 0) {
-				if (errno == EINTR) {
-					continue;
-				}
-				rc = -errno;
-				goto done;
-			}
-			off += (size_t)n;
-		}
-	}
-	if (shutdown(fd, SHUT_WR) != 0 && errno != ENOTCONN) {
-		rc = -errno;
-		goto done;
-	}
-
-	while (got + 1 < sizeof(reply)) {
-		n = read(fd, reply + got, sizeof(reply) - 1 - got);
-		if (n < 0) {
-			if (errno == EINTR) {
-				continue;
-			}
-			if (errno == EAGAIN || errno == EWOULDBLOCK) {
-				rc = -ETIMEDOUT;
-				goto done;
-			}
-			rc = -errno;
-			goto done;
-		}
-		if (n == 0) {
-			break;
-		}
-		got += (size_t)n;
-		if (memchr(reply, '\n', got) != NULL) {
-			break;
-		}
-	}
-	reply[got] = '\0';
-	if (got == 0) {
-		rc = -EIO;
-		goto done;
-	}
-	if (json_get_int(reply, "exit", &exit_code) != 0) {
-		rc = -EINVAL;
-		goto done;
-	}
-	if (json_get_string(reply, "out", out, outsz) != 0) {
-		if (out && outsz) {
-			out[0] = '\0';
-		}
-	}
-	if (json_get_string(reply, "err", err, errsz) != 0) {
-		if (err && errsz) {
-			err[0] = '\0';
-		}
-	}
-	rc = exit_code == 0 ? 0 : -EIO;
-
-done:
-	if (fd >= 0) {
-		close(fd);
-	}
-	return rc;
 }
 
 static int occ_run(const struct davix_occ_opts *opts, enum davix_occ_op op,
 		   const char *userid, const char *id, const char *name,
 		   char *out, size_t outsz, char *err, size_t errsz)
 {
-	char *argv[8];
+	char *argv[OCC_ARGV_MAX];
 	char nameflag[DAVIX_OCC_TOKEN_NAME_MAX + 16];
+	char timeoutflag[64];
+	char target[256];
+	char nsbuf[128];
+	const char *ns;
+	const char *container;
+	const char *kubectl;
+	struct davix_occ_opts exec_opts;
+	size_t i = 0;
 	int rc;
+	int timeout;
 
 	if (out && outsz) {
 		out[0] = '\0';
@@ -788,21 +538,75 @@ static int occ_run(const struct davix_occ_opts *opts, enum davix_occ_op op,
 	if (opts == NULL || userid == NULL || !userid_ok(userid)) {
 		return -EINVAL;
 	}
-	if (opts->socket && opts->socket[0]) {
-		return occ_run_socket(opts, op, userid, id, name,
-				      out, outsz, err, errsz);
+	if (opts->occ == NULL || opts->occ[0] == '\0') {
+		return -EINVAL;
 	}
-	rc = occ_fill_argv(opts, op, userid, id, name, nameflag,
-			   sizeof(nameflag), argv, 8);
+
+	memset(&exec_opts, 0, sizeof(exec_opts));
+	exec_opts.timeout_sec = opts->timeout_sec;
+	timeout = opts->timeout_sec > 0 ? opts->timeout_sec : 15;
+
+	if (opts->protocol == DAVIX_OCC_PROTO_K8S) {
+		kubectl = opts->kubectl && opts->kubectl[0] ?
+			  opts->kubectl : "kubectl";
+		ns = opts->namespace;
+		if (ns == NULL || ns[0] == '\0') {
+			rc = read_sa_namespace(nsbuf, sizeof(nsbuf));
+			if (rc != 0) {
+				return rc;
+			}
+			ns = nsbuf;
+		}
+		if (!k8s_name_ok(ns)) {
+			return -EINVAL;
+		}
+		container = opts->container && opts->container[0] ?
+			    opts->container : "nextcloud";
+		if (!k8s_name_ok(container)) {
+			return -EINVAL;
+		}
+		if (opts->pod && opts->pod[0]) {
+			if (!k8s_name_ok(opts->pod)) {
+				return -EINVAL;
+			}
+			snprintf(target, sizeof(target), "pod/%s", opts->pod);
+		} else if (opts->deployment && opts->deployment[0]) {
+			if (!k8s_name_ok(opts->deployment)) {
+				return -EINVAL;
+			}
+			snprintf(target, sizeof(target), "deploy/%s",
+				 opts->deployment);
+		} else {
+			return -EINVAL;
+		}
+		snprintf(timeoutflag, sizeof(timeoutflag),
+			 "--request-timeout=%ds", timeout);
+		argv[i++] = (char *)kubectl;
+		argv[i++] = timeoutflag;
+		argv[i++] = "exec";
+		argv[i++] = "-n";
+		argv[i++] = (char *)ns;
+		argv[i++] = "-c";
+		argv[i++] = (char *)container;
+		argv[i++] = target;
+		argv[i++] = "--";
+		/* kubectl must keep the in-cluster SA; do not setuid. */
+	} else if (opts->protocol == DAVIX_OCC_PROTO_LOCAL) {
+		exec_opts.occ_user = opts->occ_user;
+	} else {
+		return -EINVAL;
+	}
+
+	rc = occ_fill_tail(opts, op, userid, id, name, nameflag,
+			   sizeof(nameflag), argv, OCC_ARGV_MAX, i);
 	if (rc != 0) {
 		return rc;
 	}
-	return occ_run_exec(opts, argv, out, outsz, err, errsz);
+	return occ_run_exec(&exec_opts, argv, out, outsz, err, errsz);
 }
 
 static int json_unescape_eq(const char *json, const char *want)
 {
-	/* Compare a JSON string value (already pointing at first char after ") */
 	const char *j = json;
 	const char *w = want;
 	while (*w) {
@@ -959,8 +763,15 @@ int davix_occ_token_for_user(const struct davix_occ_opts *opts,
 	if (!userid_ok(userid) || !token_name_ok(token_name)) {
 		return -EINVAL;
 	}
-	if (!(opts->socket && opts->socket[0]) &&
-	    !(opts->occ && opts->occ[0])) {
+	if (opts->occ == NULL || opts->occ[0] == '\0') {
+		return -EINVAL;
+	}
+	if (opts->protocol == DAVIX_OCC_PROTO_K8S) {
+		if (!((opts->pod && opts->pod[0]) ||
+		      (opts->deployment && opts->deployment[0]))) {
+			return -EINVAL;
+		}
+	} else if (opts->protocol != DAVIX_OCC_PROTO_LOCAL) {
 		return -EINVAL;
 	}
 

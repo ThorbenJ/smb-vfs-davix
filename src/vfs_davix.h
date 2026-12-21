@@ -23,12 +23,22 @@
 #define DAVIX_TOKEN_CACHE_SECRET_MAX 256
 #define DAVIX_OCC_TOKEN_NAME_MAX 128
 
+enum davix_occ_protocol {
+	DAVIX_OCC_PROTO_LOCAL = 0,
+	DAVIX_OCC_PROTO_K8S = 1
+};
+
 struct davix_occ_opts {
 	const char *php;
 	const char *occ;
-	const char *occ_user; /* run occ as this user when euid is 0 */
-	const char *socket;   /* unix socket; wins over php/occ when set */
+	const char *occ_user; /* local: setuid when euid is 0; ignored for k8s */
 	int timeout_sec;
+	enum davix_occ_protocol protocol;
+	const char *kubectl;     /* k8s; default kubectl */
+	const char *namespace;   /* k8s; empty reads in-cluster SA namespace */
+	const char *container;   /* k8s; default nextcloud */
+	const char *deployment;  /* k8s; deploy/NAME unless pod is set */
+	const char *pod;         /* k8s; if set, wins over deployment */
 };
 
 /* True if davix_error_code is a credential failure (remint), not 403. */
@@ -40,7 +50,7 @@ void davix_token_cache_invalidate(const char *userid);
 
 /*
  * Mint (or reuse from shm) a device token for userid.
- * token_name is this Samba instance (e.g. samba@nas). Only that occ
+ * token_name is this Samba instance (e.g. Samba@nas). Only that occ
  * token name is deleted-and-recreated.
  *
  * Returns 0, -ENOENT (no NC user), or -errno.

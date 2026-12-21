@@ -368,6 +368,7 @@ static int davix_sidecar_mint(struct vfs_handle_struct *handle,
 	struct davix_occ_opts opts;
 	char *token_name;
 	char token[DAVIX_TOKEN_CACHE_SECRET_MAX];
+	const char *proto;
 	int rc;
 
 	memset(&opts, 0, sizeof(opts));
@@ -376,15 +377,43 @@ static int davix_sidecar_mint(struct vfs_handle_struct *handle,
 	opts.occ_user = lp_parm_const_string(snum, "davix", "occ user",
 					     "www-data");
 	opts.timeout_sec = lp_parm_int(snum, "davix", "occ timeout", 15);
-	opts.socket = lp_parm_const_string(snum, "davix", "occ socket", NULL);
 
-	if (!(opts.socket && opts.socket[0]) &&
-	    !(opts.occ && opts.occ[0])) {
-		DBG_ERR("davix:sidecar requires davix:occ socket or davix:occ\n");
+	proto = lp_parm_const_string(snum, "davix", "occ protocol", "local");
+	if (proto == NULL || strcmp(proto, "local") == 0) {
+		opts.protocol = DAVIX_OCC_PROTO_LOCAL;
+	} else if (strcmp(proto, "k8s") == 0) {
+		opts.protocol = DAVIX_OCC_PROTO_K8S;
+	} else {
+		DBG_ERR("davix:occ protocol must be local or k8s\n");
 		errno = EINVAL;
 		return -1;
 	}
-	token_name = davix_parm_sub(handle, handle, "token name", "samba@%h");
+
+	if (!(opts.occ && opts.occ[0])) {
+		DBG_ERR("davix:sidecar requires davix:occ\n");
+		errno = EINVAL;
+		return -1;
+	}
+	if (opts.protocol == DAVIX_OCC_PROTO_K8S) {
+		opts.kubectl = lp_parm_const_string(snum, "davix",
+						    "k8s kubectl", "kubectl");
+		opts.namespace = lp_parm_const_string(snum, "davix",
+						      "k8s namespace", NULL);
+		opts.container = lp_parm_const_string(snum, "davix",
+						      "k8s container",
+						      "nextcloud");
+		opts.deployment = lp_parm_const_string(snum, "davix",
+						       "k8s deployment", NULL);
+		opts.pod = lp_parm_const_string(snum, "davix", "k8s pod", NULL);
+		if (!((opts.pod && opts.pod[0]) ||
+		      (opts.deployment && opts.deployment[0]))) {
+			DBG_ERR("davix:sidecar k8s requires davix:k8s deployment or davix:k8s pod\n");
+			errno = EINVAL;
+			return -1;
+		}
+	}
+
+	token_name = davix_parm_sub(handle, handle, "token name", "Samba@%h");
 	if (token_name == NULL) {
 		errno = ENOMEM;
 		return -1;

@@ -82,7 +82,10 @@ RUN set -eux; \
     if [ "$pair" = "arm64" ] || [ "$pair" = "aarch64" ]; then pair=arm64; else pair=amd64; fi; \
     mkdir -p /out; \
     tar -C /stage -czf "/out/vfs-davix-linux-${pair}.tar.gz" usr; \
-    tar -tzf "/out/vfs-davix-linux-${pair}.tar.gz" | grep -E 'samba/vfs/davix\.so|libdavix\+|occ-sock\.php|occ-sock\.sh'; \
+    tar -tzf "/out/vfs-davix-linux-${pair}.tar.gz" | grep -E 'samba/vfs/davix\.so|libdavix\+'; \
+    if tar -tzf "/out/vfs-davix-linux-${pair}.tar.gz" | grep -E 'occ-sock'; then \
+      echo "occ-sock must not ship in the tarball" >&2; exit 1; \
+    fi; \
     ls -l /out
 
 CMD ["ls", "-l", "/out"]
