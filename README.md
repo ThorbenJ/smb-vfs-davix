@@ -123,8 +123,14 @@ Empty container defaults `nextcloud`. Empty kubectl defaults `kubectl`.
 Requires `davix:occ` and **deployment or pod**.
 
 ```
-kubectl --request-timeout=<davix:occ timeout>s exec -n NS -c CONTAINER TARGET -- php occ user:auth-tokens:…
+kubectl exec -n NS -c CONTAINER TARGET -- php occ user:auth-tokens:…
 ```
+
+`davix:occ timeout` still bounds the child (waitpid). Do not pass
+`--request-timeout` to kubectl: kubectl 1.37 treats that flag as a URL
+query and drops in-cluster config (`localhost:8080`). `deploy/NAME`
+needs Role `get` on `deployments` in `apps` plus `get`/`list` pods and
+`create` `pods/exec`.
 
 WebDAV roots for a separate pod are the Nextcloud Service, not loopback. This
 module only expands `davix:files root` / `uploads root`.

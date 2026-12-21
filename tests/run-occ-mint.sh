@@ -45,7 +45,10 @@ export FAKE_KUBECTL_ARGV="$ARGV"
 	localadmin 'Samba@nextcloud.testdev.lan'
 
 echo "== k8s argv shape"
-grep -q '^--request-timeout=15s$' "$ARGV" || { echo "timeout: $(cat "$ARGV")" >&2; exit 1; }
+if grep -q -- '--request-timeout' "$ARGV"; then
+	echo "timeout must not be a kubectl flag: $(cat "$ARGV")" >&2
+	exit 1
+fi
 grep -qx exec "$ARGV" || { echo "exec: $(cat "$ARGV")" >&2; exit 1; }
 grep -qx -- -- "$ARGV" || { echo "--: $(cat "$ARGV")" >&2; exit 1; }
 grep -qx nextcloud "$ARGV" || { echo "ns/container: $(cat "$ARGV")" >&2; exit 1; }

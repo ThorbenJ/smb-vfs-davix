@@ -333,6 +333,8 @@ static int occ_run_exec(const struct davix_occ_opts *opts, char *const argv[],
 	struct occ_buf eb = { err, errsz, 0 };
 	time_t deadline;
 	int timeout = opts && opts->timeout_sec > 0 ? opts->timeout_sec : 15;
+	sigset_t block, oldmask;
+	int masked = 0;
 
 	if (out && outsz) {
 		out[0] = '\0';
@@ -345,6 +347,13 @@ static int occ_run_exec(const struct davix_occ_opts *opts, char *const argv[],
 		goto done;
 	}
 
+	/* smbd reaps children via SIGCHLD. Block it so waitpid sees kubectl. */
+	sigemptyset(&block);
+	sigaddset(&block, SIGCHLD);
+	if (pthread_sigmask(SIG_BLOCK, &block, &oldmask) == 0) {
+		masked = 1;
+	}
+
 	pid = fork();
 	if (pid < 0) {
 		rc = -errno;
@@ -354,6 +363,10 @@ static int occ_run_exec(const struct davix_occ_opts *opts, char *const argv[],
 		int infd;
 		uid_t uid;
 		gid_t gid;
+
+		if (masked) {
+			(void)pthread_sigmask(SIG_SETMASK, &oldmask, NULL);
+		}
 
 		infd = open("/dev/null", O_RDONLY);
 		if (infd >= 0) {
@@ -423,6 +436,10 @@ static int occ_run_exec(const struct davix_occ_opts *opts, char *const argv[],
 			}
 			break;
 		}
+		if (wp < 0 && errno != EINTR) {
+			rc = -errno;
+			goto done;
+		}
 		if (time(NULL) >= deadline) {
 			kill(pid, SIGKILL);
 			waitpid(pid, &status, 0);
@@ -445,6 +462,9 @@ static int occ_run_exec(const struct davix_occ_opts *opts, char *const argv[],
 	}
 
 done:
+	if (masked) {
+		(void)pthread_sigmask(SIG_SETMASK, &oldmask, NULL);
+	}
 	if (outp[0] >= 0) {
 		close(outp[0]);
 	}
@@ -518,7 +538,6 @@ static int occ_run(const struct davix_occ_opts *opts, enum davix_occ_op op,
 {
 	char *argv[OCC_ARGV_MAX];
 	char nameflag[DAVIX_OCC_TOKEN_NAME_MAX + 16];
-	char timeoutflag[64];
 	char target[256];
 	char nsbuf[128];
 	const char *ns;
@@ -527,7 +546,6 @@ static int occ_run(const struct davix_occ_opts *opts, enum davix_occ_op op,
 	struct davix_occ_opts exec_opts;
 	size_t i = 0;
 	int rc;
-	int timeout;
 
 	if (out && outsz) {
 		out[0] = '\0';
@@ -544,7 +562,6 @@ static int occ_run(const struct davix_occ_opts *opts, enum davix_occ_op op,
 
 	memset(&exec_opts, 0, sizeof(exec_opts));
 	exec_opts.timeout_sec = opts->timeout_sec;
-	timeout = opts->timeout_sec > 0 ? opts->timeout_sec : 15;
 
 	if (opts->protocol == DAVIX_OCC_PROTO_K8S) {
 		kubectl = opts->kubectl && opts->kubectl[0] ?
@@ -579,10 +596,12 @@ static int occ_run(const struct davix_occ_opts *opts, enum davix_occ_op op,
 		} else {
 			return -EINVAL;
 		}
-		snprintf(timeoutflag, sizeof(timeoutflag),
-			 "--request-timeout=%ds", timeout);
+		/*
+		 * Do not pass kubectl --request-timeout. kubectl 1.37 with
+		 * that flag drops in-cluster config and dials localhost:8080.
+		 * occ_run_exec already kills the child after timeout_sec.
+		 */
 		argv[i++] = (char *)kubectl;
-		argv[i++] = timeoutflag;
 		argv[i++] = "exec";
 		argv[i++] = "-n";
 		argv[i++] = (char *)ns;
